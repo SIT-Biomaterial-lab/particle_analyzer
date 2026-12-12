@@ -1,8 +1,14 @@
 *.tif
+*.tiff
+*.TIF
+*.TIFF
 .DS_Store
 dist
 assets
 **/__pycache__/**
+.pytest_cache
+.venv
+venv
 .vscode
 calc.py
 local.py
