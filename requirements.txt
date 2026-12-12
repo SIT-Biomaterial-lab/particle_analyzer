@@ -1,0 +1,9 @@
+# 解析の実行に必要なライブラリ（Python 3.10 以上）
+#   pip install -r requirements.txt
+opencv-python>=4.8
+numpy>=1.24
+scipy>=1.10
+matplotlib>=3.7
+scikit-image>=0.21
+scikit-learn>=1.3
+tqdm>=4.65

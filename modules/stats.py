@@ -54,12 +54,13 @@ class Stats:
 
     @staticmethod
     def iqr1(data: list[float]) -> float:
-        """パーセンタイルを計算する"""
-        return np.percentile(data, 25)
+        """第1四分位数を計算する"""
+        return np.percentile(data, 25) if data else 0.0
 
+    @staticmethod
     def iqr3(data: list[float]) -> float:
-        """パーセンタイルを計算する"""
-        return np.percentile(data, 75)
+        """第3四分位数を計算する"""
+        return np.percentile(data, 75) if data else 0.0
 
     @staticmethod
     def frequency_within_range(data: list[float], min_val: float | None, max_val: float | None) -> int:

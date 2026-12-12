@@ -1,10 +1,10 @@
-import math
 from tqdm import tqdm
 import csv
 import os
 
 from modules.stats import Stats
 from modules.particle_analyzer import ParticleAnalyzer, Config
+from modules.utils import histogram_bins
 
 
 class BatchParticleAnalyzer:
@@ -32,7 +32,7 @@ class BatchParticleAnalyzer:
             total=len(self.particle_analyzers),
             desc="Analyzing",
             leave=True,
-            bar_format=f"{{l_bar}}{{bar}} | {{n_fmt}}/{{total_fmt}}",
+            bar_format="{l_bar}{bar} | {n_fmt}/{total_fmt}",
         ) as pbar:
             for analyzer in self.particle_analyzers:
                 pbar.set_description(
@@ -40,7 +40,7 @@ class BatchParticleAnalyzer:
                 )
                 analyzer.run_analysis(strict_tracking=strict_tracking)
                 pbar.update(1)
-            pbar.set_description(f"Completed")
+            pbar.set_description("Completed")
             pbar.close()
 
     def output_summary_csv(self, ranges: list[tuple[int | None, int | None]] = None, title: str = "batch_summary"):
@@ -98,7 +98,7 @@ class BatchParticleAnalyzer:
         os.makedirs(output_dir, exist_ok=True)
         output_path = os.path.join(output_dir, f"{title}.csv")
 
-        with open(output_path, "w", newline="") as f:
+        with open(output_path, "w", newline="", encoding=self.config.CSV_ENCODING) as f:
             writer = csv.writer(f)
             writer.writerow(headers)
             writer.writerows(rows)
@@ -125,13 +125,13 @@ class BatchParticleAnalyzer:
         float
             最大の粒子直径 (μm)
         """
-        return max(analyzer.get_max_diameter(single_z, z) for analyzer in self.particle_analyzers)
+        return max((analyzer.get_max_diameter(single_z, z) for analyzer in self.particle_analyzers), default=0.0)
 
     def plot_diameter_histogram(
         self,
         add_title: bool = True,
         single_z: bool = False,
-        z: float | None = None,
+        z: int | None = None,
         density: bool = True,
         xlim: tuple[float, float] | None = None,
         ylim: tuple[float, float] | None = None,
@@ -148,7 +148,7 @@ class BatchParticleAnalyzer:
             グラフにタイトルを追加するかどうか
         single_z : bool = False
             Trueの場合、単一スライスに存在する粒子を対象とする
-        z : float | None = None
+        z : int | None = None
             直径を取得するzスライスを指定
         density : bool = True
             Trueの場合、ヒストグラムの縦軸を相対度数とする
@@ -158,33 +158,34 @@ class BatchParticleAnalyzer:
             グラフの縦軸の表示範囲
         bin_width : float | None = None
             ヒストグラムのビン幅 (μm)
+        upper_limit : float | None = None
+            指定した値以上の直径を最後のビンにまとめて表示する
         """
-        limit_diameter = self.get_max_diameter(single_z, z) if not xlim else xlim[1]
-        if upper_limit is not None:
-            limit_diameter = upper_limit
-
         step = self.config.DEFAULT_HISTOGRAM_BIN_WIDTH if not bin_width else bin_width
-        bins = math.ceil(limit_diameter / step)
-        x_range = (0, int(step * bins) + step) if not xlim else xlim
+
+        # 全画像で同じビンになるように、横軸の範囲をここで1度だけ決めて各画像に渡す
+        if xlim:
+            x_range = xlim
+        else:
+            _, x_range = histogram_bins(step, self.get_max_diameter(single_z, z), None, upper_limit)
 
         # ylimを各画像の最大値に合わせる場合、全画像の最大値を取得
-        y_limit = (
-            max(
-                [
-                    analyzer.calc_mode_bin(step, density, single_z, z, upper_limit)[1]
+        if ylim is None:
+            y_limit = max(
+                (
+                    analyzer.calc_mode_bin(step, density, single_z, z, upper_limit, x_range)[1]
                     for analyzer in self.particle_analyzers
-                ]
+                ),
+                default=0.0,
             )
-            if ylim is None
-            else ylim[1]
-        )
-        y_range = (0, y_limit * 1.1) if ylim is None else ylim
+            # 粒子が1つも検出されなかったときは縦軸を固定しない
+            y_range = (0, y_limit * 1.1) if y_limit > 0 else None
+        else:
+            y_range = ylim
 
         for analyzer in self.particle_analyzers:
             title = analyzer.image_interface.filename if add_title else ""
-            analyzer.plot_diameter_histogram(
-                title, single_z, z, density, x_range, y_range, bin_width, upper_limit
-            )
+            analyzer.plot_diameter_histogram(title, single_z, z, density, x_range, y_range, bin_width, upper_limit)
 
     def output_diameter_csv(self, single_z: bool = False, z: int | None = None, header: bool = True):
         """登録されているすべてのParticleAnalyzerで直径の生データCSVを出力する

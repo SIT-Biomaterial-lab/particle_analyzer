@@ -20,6 +20,9 @@ class Config:
     # --- 出力設定 ---
     DEFAULT_HISTOGRAM_BIN_WIDTH = 0.5  # ヒストグラムのビン幅（μm）
 
+    # CSVの文字コード。BOM付きUTF-8にしておくと、WindowsとMacのどちらのExcelでも「μ」が文字化けしない
+    CSV_ENCODING = "utf-8-sig"
+
     OUTPUT_DIR_DETECTED = "dist/detected"
     OUTPUT_DIR_SEGMENTED = "dist/segmented"
     OUTPUT_DIR_HISTOGRAM = "dist/histogram"

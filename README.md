@@ -26,16 +26,25 @@
 
 ## 使い方
 
-1. **設定**:
+1. **インストール**:
 
-   - `main.py` の `paths` リストに、解析したい TIFF 画像のパスを複数追加します。
-   - 必要に応じて、`modules/config.py` 内のパラメータを調整します。
+   Python 3.10 以上が必要です。
+
+   ```bash
+   pip install -r requirements.txt
+   ```
 
 2. **実行**:
 
+   解析したい TIFF 画像、または画像が入ったフォルダのパスを指定して実行します。フォルダを指定すると、その中の `.tif` / `.tiff` をすべて解析します。
+
    ```bash
-   python main.py
+   python main.py path/to/image_folder --scale 1024 212.13
    ```
+
+   - `--scale` には、画像の幅のピクセル数と、その幅の実際の長さ（μm）を指定します。**撮影条件と合っていないと粒径がすべてずれる**ので、必ず確認してください。省略すると `modules/config.py` の `DOTS_PER_MICRON` が使われ、実行時に使っている値が表示されます。
+   - パスを省略すると、`main.py` の `paths` リストに書いた画像を解析します。
+   - そのほかのパラメータは、必要に応じて `modules/config.py` で調整します。
 
 3. **出力**:
    - 解析結果は `dist` ディレクトリ以下に、入力ファイル名に基づいて保存されます。
@@ -47,22 +56,41 @@
 
 ## 依存関係
 
-- Python 3
+- Python 3.10 以上
 - OpenCV
 - NumPy
+- SciPy
 - Matplotlib
 - scikit-image
 - scikit-learn
 - tqdm
 
-これらのライブラリは、pip でインストールできます。
+これらのライブラリは、[requirements.txt](./requirements.txt) からまとめてインストールできます。
 
 ```bash
-pip install opencv-python numpy matplotlib scikit-image scikit-learn tqdm
+pip install -r requirements.txt
 ```
+
+## 開発
+
+テスト、整形、静的チェックには pytest、black、flake8 を使っています。Pull Request では GitHub Actions が同じチェックを実行します。
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+black .
+flake8 .
+```
+
+不具合や要望は [Issues](https://github.com/SIT-Biomaterial-lab/particle_analyzer/issues) に書いてください。
 
 ## 注意事項
 
 - 入力する TIFF 画像は、二値化されたものであることを想定しています。
   - 内部的に[大津の二値化](https://ja.wikipedia.org/wiki/%E5%A4%A7%E6%B4%A5%E3%81%AE%E4%BA%8C%E5%80%A4%E5%8C%96%E6%B3%95 "大津の二値化法 - Wikipedia")をしているため二値化しなくても一応動作はしますが、その場合は解析結果が妥当であるかを`dist/detected`などから確認してください。
-- `main.py` で `auto_z=True` を設定すると、粒子が最初に現れるスライスの次のスライスが自動的に解析対象となります。特定の z スライスを解析したい場合は、`z` パラメータを指定してください。
+- 特定の z スライスだけを解析したい場合は、`main.py` の各出力メソッドに `z` パラメータ（1 始まり）を指定してください。詳しくは [How_to_use.md](./How_to_use.md) の「詳細設定とカスタマイズ」を参照してください。
+- CSV は BOM 付き UTF-8 で出力されます。Excel でそのまま開けます。
+
+## ライセンス
+
+[MIT License](./LICENSE)
