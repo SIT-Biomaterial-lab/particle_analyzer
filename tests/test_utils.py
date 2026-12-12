@@ -1,6 +1,6 @@
 import pytest
 
-from modules.utils import decode_paths, histogram_bins
+from modules.utils import clip_to_overflow_bin, decode_paths, histogram_bins
 
 
 def test_decode_paths_directory_accepts_tif_and_tiff_in_any_case(write_stack, tmp_path):
@@ -75,3 +75,23 @@ def test_histogram_bins_reuses_range_consistently():
 def test_histogram_bins_rejects_non_positive_step():
     with pytest.raises(ValueError):
         histogram_bins(0, 10)
+
+
+def test_histogram_bins_with_xlim_and_upper_limit_keeps_the_lower_bound():
+    bins, (low, high) = histogram_bins(0.5, 99.0, xlim=(5, 10), upper_limit=8)
+    assert (bins, low, high) == (7, 5, pytest.approx(8.5))
+
+
+@pytest.mark.parametrize("step, upper_limit", [(0.5, 8), (0.3, 8), (0.5, 3), (0.1, 0.5)])
+def test_overflow_values_fall_in_the_last_bin(step, upper_limit):
+    import numpy as np
+
+    values = [upper_limit - step * 1.5, upper_limit, upper_limit * 3]
+    bins, range_ = histogram_bins(step, max(values), upper_limit=upper_limit)
+
+    hist, edges = np.histogram(clip_to_overflow_bin(values, upper_limit, range_, step), bins=bins, range=range_)
+
+    assert hist[-1] == 2
+    assert hist.sum() == 3
+    # 上限値未満の値が最後のビンに混ざらない
+    assert edges[-2] >= upper_limit - 1e-9

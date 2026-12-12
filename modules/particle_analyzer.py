@@ -19,7 +19,7 @@ from modules.config import Config
 from modules.image_interface import ImageInterface
 from modules.circle import Circle, IdentifiedCircle
 from modules.stats import Stats
-from modules.utils import histogram_bins
+from modules.utils import clip_to_overflow_bin, histogram_bins
 
 
 class ParticleAnalyzer:
@@ -388,11 +388,10 @@ class ParticleAnalyzer:
             return 0.0, 0.0
         step = self.config.DEFAULT_HISTOGRAM_BIN_WIDTH if not bin_width else bin_width
 
-        if upper_limit is not None:
-            # 指定された制限値を超える値は全て制限値として扱う(最後のビンにまとめる)
-            diameters = [min(d, upper_limit) for d in diameters]
-
         bins, range_ = histogram_bins(step, max(diameters), xlim, upper_limit)
+        if upper_limit is not None:
+            # 指定された制限値以上の値は全て最後のビンにまとめる
+            diameters = clip_to_overflow_bin(diameters, upper_limit, range_, step)
         weights = np.ones(len(diameters)) / len(diameters) if density else None
         hist, _ = np.histogram(diameters, bins=bins, weights=weights, density=False, range=range_)
         mode_index = np.argmax(hist)
@@ -486,12 +485,11 @@ class ParticleAnalyzer:
 
         step = self.config.DEFAULT_HISTOGRAM_BIN_WIDTH if not bin_width else bin_width
 
-        if upper_limit is not None:
-            # 指定された制限値を超える値は全て制限値として扱う(最後のビンにまとめる)
-            diameters = [min(d, upper_limit) for d in diameters]
-
         # ビン幅が必ずstepになるように、ビン数と範囲をまとめて求める
         bins, x_range = histogram_bins(step, max(diameters), xlim, upper_limit)
+        if upper_limit is not None:
+            # 指定された制限値以上の値は全て最後のビンにまとめる
+            diameters = clip_to_overflow_bin(diameters, upper_limit, x_range, step)
         plt.figure(figsize=(5, 5))
         weights = np.ones(len(diameters)) / len(diameters) if density else None
         _, _, patches = plt.hist(diameters, range=x_range, bins=bins, weights=weights, density=False)
@@ -504,7 +502,10 @@ class ParticleAnalyzer:
             # 上限値が5未満のときは整数刻みにできないので、上限値を5等分した目盛りにする
             tick_step = upper_limit // 5 if upper_limit >= 5 else upper_limit / 5
             ticks = np.arange(0, upper_limit, tick_step)
-            ticks = np.append(ticks[~np.isclose(ticks, upper_limit)], upper_limit)
+            # 「≥上限値」の目盛りは、上限値以上をまとめた最後のビンの左端に置く
+            overflow_left = x_range[1] - step
+            ticks = ticks[(ticks >= x_range[0]) & (ticks < overflow_left) & ~np.isclose(ticks, overflow_left)]
+            ticks = np.append(ticks, overflow_left)
 
             plt.xticks(ticks)
 
@@ -512,8 +513,8 @@ class ParticleAnalyzer:
             current_locs, current_labels = plt.xticks()
             new_labels = []
             for loc in current_locs:
-                if math.isclose(loc, upper_limit):
-                    new_labels.append(f"≥{round(float(loc), 6):g}")
+                if math.isclose(loc, overflow_left):
+                    new_labels.append(f"≥{round(float(upper_limit), 6):g}")
                 else:
                     new_labels.append(f"{round(float(loc), 6):g}")
             plt.xticks(current_locs, new_labels)

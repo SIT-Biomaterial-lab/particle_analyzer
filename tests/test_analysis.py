@@ -187,3 +187,25 @@ def test_main_with_paths_and_scale_from_command_line(write_stack, in_tmp_dir, ca
 def test_main_with_placeholder_paths_explains_the_problem(in_tmp_dir):
     with pytest.raises(SystemExit, match="path/to/binary_image_stack_01.tif"):
         main_module.main([])
+
+
+@pytest.mark.parametrize("bin_width, upper_limit", [(0.5, 8), (0.3, 8), (0.5, 4)])
+def test_overflow_particles_are_drawn_in_the_last_bin(write_stack, in_tmp_dir, captured_hist, bin_width, upper_limit):
+    batch = build_batch([write_stack("a.tif")])
+    diameters, _ = batch.particle_analyzers[0]._get_diameters()
+    overflow = sum(d >= upper_limit for d in diameters)
+    assert 0 < overflow < len(diameters)
+
+    batch.plot_diameter_histogram(bin_width=bin_width, upper_limit=upper_limit, density=False)
+
+    assert captured_hist[0]["heights"][-1] == overflow
+    assert sum(captured_hist[0]["heights"]) == len(diameters)
+
+
+def test_xlim_lower_bound_is_kept_with_upper_limit(write_stack, in_tmp_dir, captured_hist):
+    batch = build_batch([write_stack("a.tif")])
+
+    batch.plot_diameter_histogram(xlim=(5, 10), upper_limit=8)
+
+    assert captured_hist[0]["range"] == (5, pytest.approx(8.5))
+    assert captured_hist[0]["widths"] == pytest.approx(0.5)

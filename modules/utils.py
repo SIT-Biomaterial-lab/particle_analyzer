@@ -62,7 +62,8 @@ def histogram_bins(
     xlim: tuple[float, float] | None = None
         横軸の範囲。指定したときは下端からstep刻みでビンを切る
     upper_limit: float | None = None
-        上限値。指定したときは、上限値以上をまとめる最後のビンを1つ追加する
+        上限値。指定したときは、上限値以上をまとめる最後のビンを1つ追加する。
+        xlimも指定したときは、下端はxlimに従い、上端は上限値で決まる
 
     Returns
     -------
@@ -79,10 +80,23 @@ def histogram_bins(
         return max(1, math.ceil(round(width / step, 9)))
 
     if upper_limit is not None:
-        bins = count(upper_limit) + 1
-        return bins, (0.0, step * bins)
+        low = xlim[0] if xlim is not None else 0.0
+        bins = count(upper_limit - low) + 1
+        return bins, (low, low + step * bins)
     if xlim is not None:
         bins = count(xlim[1] - xlim[0])
         return bins, (xlim[0], xlim[0] + step * bins)
     bins = count(max_value) + 1
     return bins, (0.0, step * bins)
+
+
+def clip_to_overflow_bin(
+    values: list[float], upper_limit: float, range_: tuple[float, float], step: float
+) -> list[float]:
+    """上限値以上の値を、ヒストグラムの最後のビン（上限値以上をまとめるビン）に入る値へ置き換える
+
+    上限値がビン幅の整数倍でないときに上限値そのものへ丸めると、最後のビンの1つ手前に入ってしまう。
+    そのため、histogram_binsが返した範囲の最後のビンの中央に置き換える。
+    """
+    overflow_value = range_[1] - step / 2
+    return [overflow_value if v >= upper_limit else v for v in values]
