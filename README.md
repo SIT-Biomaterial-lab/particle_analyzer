@@ -90,3 +90,7 @@ flake8 .
   - 内部的に[大津の二値化](https://ja.wikipedia.org/wiki/%E5%A4%A7%E6%B4%A5%E3%81%AE%E4%BA%8C%E5%80%A4%E5%8C%96%E6%B3%95 "大津の二値化法 - Wikipedia")をしているため二値化しなくても一応動作はしますが、その場合は解析結果が妥当であるかを`dist/detected`などから確認してください。
 - 特定の z スライスだけを解析したい場合は、`main.py` の各出力メソッドに `z` パラメータ（1 始まり）を指定してください。詳しくは [How_to_use.md](./How_to_use.md) の「詳細設定とカスタマイズ」を参照してください。
 - CSV は BOM 付き UTF-8 で出力されます。Excel でそのまま開けます。
+
+## ライセンス
+
+[MIT License](./LICENSE)
