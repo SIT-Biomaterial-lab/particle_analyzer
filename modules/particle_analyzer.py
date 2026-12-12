@@ -18,6 +18,8 @@ from modules.particle import Particle
 from modules.config import Config
 from modules.image_interface import ImageInterface
 from modules.circle import Circle, IdentifiedCircle
+from modules.stats import Stats
+from modules.utils import histogram_bins
 
 
 class ParticleAnalyzer:
@@ -51,7 +53,14 @@ class ParticleAnalyzer:
         images: Sequence[MatLike]
             読み込んだ画像の配列
         """
-        _, images = cv2.imreadmulti(filename=path, mats=[], flags=cv2.IMREAD_GRAYSCALE)
+        success, images = cv2.imreadmulti(filename=path, mats=[], flags=cv2.IMREAD_GRAYSCALE)
+        if not success or len(images) == 0:
+            raise ValueError(
+                f"画像を読み込めませんでした: {path}\n"
+                "TIFF画像として開けるファイルかを確認してください。"
+                "パスに日本語などが含まれていると読み込めない環境があるため、"
+                "その場合は半角英数字だけのフォルダに移して試してください。"
+            )
         return images
 
     def _segment_slice(self, img):
@@ -290,7 +299,13 @@ class ParticleAnalyzer:
         """
         diameters: list[float] = []
 
-        if z:
+        if z is not None:
+            slice_count = len(self.identified_circles_by_slice)
+            if not 1 <= z <= slice_count:
+                raise ValueError(
+                    f"z は 1 から {slice_count} の範囲で指定してください（指定値: {z}、"
+                    f"画像: {self.image_interface.filename}）。"
+                )
             z -= 1
 
         if single_z and z is None:
@@ -342,6 +357,7 @@ class ParticleAnalyzer:
         single_z: bool = False,
         z: int | None = None,
         upper_limit: float | None = None,
+        xlim: tuple[float, float] | None = None,
     ) -> tuple[float, float]:
         """粒子の最頻値直径を取得する
 
@@ -355,6 +371,10 @@ class ParticleAnalyzer:
             Trueのときは、単一スライスに存在する粒子のみをカウントする
         z: int | None = None
             指定したzスライスに存在する粒子をカウントする(zはone-based)
+        upper_limit: float | None = None
+            指定した値以上の直径を最後のビンにまとめる
+        xlim: tuple[float, float] | None = None
+            ヒストグラムの横軸の範囲。plot_diameter_histogramと同じ値を渡すと同じビンで計算する
 
         Returns
         -------
@@ -364,22 +384,19 @@ class ParticleAnalyzer:
             最頻値の出現数(個)または相対度数
         """
         diameters, _ = self._get_diameters(single_z, z)
+        if not diameters:
+            return 0.0, 0.0
         step = self.config.DEFAULT_HISTOGRAM_BIN_WIDTH if not bin_width else bin_width
 
         if upper_limit is not None:
             # 指定された制限値を超える値は全て制限値として扱う(最後のビンにまとめる)
             diameters = [min(d, upper_limit) for d in diameters]
-            bins = math.ceil(upper_limit / step) + 1
-        else:
-            bins = math.ceil(max(diameters) / step) + 1
 
-        range_ = (0.0, int(step * bins))
+        bins, range_ = histogram_bins(step, max(diameters), xlim, upper_limit)
         weights = np.ones(len(diameters)) / len(diameters) if density else None
-        hist, _ = np.histogram(
-            diameters, bins=bins, weights=weights, density=False, range=range_
-        )
+        hist, _ = np.histogram(diameters, bins=bins, weights=weights, density=False, range=range_)
         mode_index = np.argmax(hist)
-        mode_diameter = (mode_index * step + (mode_index + 1) * step) / 2
+        mode_diameter = range_[0] + (mode_index + 0.5) * step
         quantity = hist[mode_index]
         return mode_diameter, quantity
 
@@ -390,7 +407,7 @@ class ParticleAnalyzer:
             self.image_stack,
             desc="Analyzing slices",
             leave=False,
-            bar_format=f"{{l_bar}}{{bar}} | {{n_fmt}}/{{total_fmt}}",
+            bar_format="{l_bar}{bar} | {n_fmt}/{total_fmt}",
         ):
             binary_img = self._segment_slice(img)
             self.segmented_stack.append(binary_img)
@@ -453,6 +470,8 @@ class ParticleAnalyzer:
             グラフの縦軸の表示範囲
         bin_width: float | None = None
             ヒストグラムのビン幅(μm)
+        upper_limit: float | None = None
+            指定した値以上の直径を最後のビンにまとめて表示する
 
         Returns
         -------
@@ -468,31 +487,24 @@ class ParticleAnalyzer:
         step = self.config.DEFAULT_HISTOGRAM_BIN_WIDTH if not bin_width else bin_width
 
         if upper_limit is not None:
+            # 指定された制限値を超える値は全て制限値として扱う(最後のビンにまとめる)
             diameters = [min(d, upper_limit) for d in diameters]
-            # upper_limitが設定されている場合、最大値はupper_limitになる想定だが
-            # ビン計算のためにmax_diameterを設定
-            max_diameter = upper_limit
-        else:
-            max_diameter = max(diameters) if not xlim else xlim[1]
 
-        bins = math.ceil(max_diameter / step) + 1
-        x_range = (0, int(step * bins)) if not xlim else xlim
+        # ビン幅が必ずstepになるように、ビン数と範囲をまとめて求める
+        bins, x_range = histogram_bins(step, max(diameters), xlim, upper_limit)
         plt.figure(figsize=(5, 5))
         weights = np.ones(len(diameters)) / len(diameters) if density else None
-        _, _, patches = plt.hist(
-            diameters, range=x_range, bins=bins, weights=weights, density=False
-        )
+        _, _, patches = plt.hist(diameters, range=x_range, bins=bins, weights=weights, density=False)
 
         if upper_limit is not None:
             # 最後のビンの色を変える
             if patches:
                 patches[-1].set_facecolor("red")
 
-            tick_step = upper_limit // 5
-            ticks = np.arange(0, upper_limit + 1, tick_step)
-
-            if ticks[-1] != upper_limit:
-                ticks = np.append(ticks, upper_limit)
+            # 上限値が5未満のときは整数刻みにできないので、上限値を5等分した目盛りにする
+            tick_step = upper_limit // 5 if upper_limit >= 5 else upper_limit / 5
+            ticks = np.arange(0, upper_limit, tick_step)
+            ticks = np.append(ticks[~np.isclose(ticks, upper_limit)], upper_limit)
 
             plt.xticks(ticks)
 
@@ -501,9 +513,9 @@ class ParticleAnalyzer:
             new_labels = []
             for loc in current_locs:
                 if math.isclose(loc, upper_limit):
-                    new_labels.append(f"≥{int(loc)}")
+                    new_labels.append(f"≥{round(float(loc), 6):g}")
                 else:
-                    new_labels.append(f"{int(loc)}")
+                    new_labels.append(f"{round(float(loc), 6):g}")
             plt.xticks(current_locs, new_labels)
 
         if title:
@@ -548,7 +560,9 @@ class ParticleAnalyzer:
         if not os.path.exists(self.image_interface.output_csv_dir):
             os.makedirs(self.image_interface.output_csv_dir)
 
-        with open(self.image_interface.output_csv_path(target_z), "w") as f:
+        with open(
+            self.image_interface.output_csv_path(target_z), "w", newline="", encoding=self.config.CSV_ENCODING
+        ) as f:
             writer = csv.writer(f)
             header and writer.writerow(["No.", "diameter[um]"])
             writer.writerows([[i + 1, d] for i, d in enumerate(diameters)])
@@ -585,10 +599,16 @@ class ParticleAnalyzer:
         if not os.path.exists(self.image_interface.output_summary_dir):
             os.makedirs(self.image_interface.output_summary_dir)
 
-        with open(self.image_interface.output_summary_path(target_z), "w") as f:
+        with open(
+            self.image_interface.output_summary_path(target_z), "w", newline="", encoding=self.config.CSV_ENCODING
+        ) as f:
             writer = csv.writer(f)
             writer.writerow(["Filename", self.image_interface.filename])
             writer.writerow(["Total Particles", len(diameters)])
+            if not diameters:
+                # 粒子が1つも検出されなかった画像は、統計量を計算できないので個数だけを出力する
+                print(f"\033[31mNo particles found in {self.image_interface.filename}.\033[0m")
+                return
             writer.writerow(["Mean Diameter [μm]", np.average(diameters)])
             writer.writerow(["Standard Deviation [μm]", np.std(diameters)])
             writer.writerow(["Median Diameter [μm]", np.median(diameters)])
@@ -654,12 +674,16 @@ class ParticleAnalyzer:
         print("-------")
         print(self.image_interface.filename)
         print("全粒子数: ", len(diameters))
+        if not diameters:
+            print("粒子が検出されなかったため、統計量は計算できません。")
+            print("-------")
+            return
         print("平均: ", np.average(diameters))
         print("標準偏差: ", np.std(diameters))
         print("中央値: ", np.median(diameters))
         print("最小値: ", min(diameters))
         print("最大値: ", max(diameters))
-        print("四分位範囲: ", np.percentile(diameters, 0.75) - np.percentile(diameters, 0.25))
+        print("四分位範囲: ", Stats.iqr3(diameters) - Stats.iqr1(diameters))
 
         if research_ranges is not None:
             for r in research_ranges:
